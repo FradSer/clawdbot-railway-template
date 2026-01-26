@@ -265,7 +265,8 @@ app.get("/setup", requireSetupAuth, (_req, res) => {
     <label>Discord bot token (optional)</label>
     <input id="discordToken" type="password" placeholder="Bot token" />
     <div class="muted" style="margin-top: 0.25rem">
-      Get it from the Discord Developer Portal: create an application, add a Bot, then copy the Bot Token.
+      Get it from the Discord Developer Portal: create an application, add a Bot, then copy the Bot Token.<br/>
+      <strong>Important:</strong> Enable <strong>MESSAGE CONTENT INTENT</strong> in Bot → Privileged Gateway Intents, or the bot will crash on startup.
     </div>
 
     <label>Slack bot token (optional)</label>
@@ -433,10 +434,11 @@ function runCmd(cmd, args, opts = {}) {
 }
 
 app.post("/setup/api/run", requireSetupAuth, async (req, res) => {
-  if (isConfigured()) {
-    startGatewayIfNeeded();
-    return res.json({ ok: true, output: "Already configured.\nUse Reset setup if you want to rerun onboarding.\n" });
-  }
+  try {
+    if (isConfigured()) {
+      await ensureGatewayRunning();
+      return res.json({ ok: true, output: "Already configured.\nUse Reset setup if you want to rerun onboarding.\n" });
+    }
 
   fs.mkdirSync(STATE_DIR, { recursive: true });
   fs.mkdirSync(WORKSPACE_DIR, { recursive: true });
@@ -495,6 +497,9 @@ app.post("/setup/api/run", requireSetupAuth, async (req, res) => {
           enabled: true,
           token,
           groupPolicy: "allowlist",
+          dm: {
+            policy: "pairing",
+          },
         };
         const set = await runCmd(
           CLAWDBOT_NODE,
@@ -533,6 +538,10 @@ app.post("/setup/api/run", requireSetupAuth, async (req, res) => {
     ok,
     output: `${onboard.output}${extra}`,
   });
+  } catch (err) {
+    console.error("[/setup/api/run] error:", err);
+    return res.status(500).json({ ok: false, output: `Internal error: ${String(err)}` });
+  }
 });
 
 app.get("/setup/api/debug", requireSetupAuth, async (_req, res) => {
